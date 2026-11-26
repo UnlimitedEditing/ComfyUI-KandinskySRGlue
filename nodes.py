@@ -24,9 +24,27 @@ def _model_source():
     return MODEL_ID
 
 
+PKG_ZIP = "https://github.com/kandinskylab/kandinsky-image-sr/archive/6c2405796cf7576b0cffff27acd103d667b91ca8.zip"
+
+
+def _ensure_package():
+    """Safety net: the site's Basics form can wipe requirements.pip, so install the official package on demand."""
+    try:
+        import kandinsky_image_sr  # noqa: F401
+        return
+    except ImportError:
+        pass
+    import subprocess
+    import sys
+    print("[KandinskySRGlue] kandinsky_image_sr missing, installing it now")
+    subprocess.check_call([sys.executable, "-m", "pip", "install", "loguru", "pydantic", "omegaconf"])
+    subprocess.check_call([sys.executable, "-m", "pip", "install", PKG_ZIP, "--no-deps"])
+
+
 def _get_pipe():
     src = _model_source()
     if _PIPE["pipe"] is None or _PIPE["src"] != src:
+        _ensure_package()
         from kandinsky_image_sr import KandinskyImageSRPipeline
         pipe = KandinskyImageSRPipeline.from_pretrained(src, dtype=torch.bfloat16)
         _PIPE["pipe"], _PIPE["src"] = pipe, src
