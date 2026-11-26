@@ -37,7 +37,7 @@ def _ensure_package():
     import subprocess
     import sys
     print("[KandinskySRGlue] kandinsky_image_sr missing, installing it now")
-    subprocess.check_call([sys.executable, "-m", "pip", "install", "loguru", "pydantic", "omegaconf"])
+    subprocess.check_call([sys.executable, "-m", "pip", "install", "diffusers==0.41.0", "accelerate", "loguru", "pydantic", "omegaconf"])
     subprocess.check_call([sys.executable, "-m", "pip", "install", PKG_ZIP, "--no-deps"])
 
 
