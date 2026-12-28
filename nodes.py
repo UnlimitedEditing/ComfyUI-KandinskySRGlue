@@ -1,9 +1,9 @@
 """ComfyUI-KandinskySRGlue: one node that runs Kandinsky ImageSR 2.0 (kandinskylab/Kandinsky-ImageSR-2.0).
 
 Prompt-free one-step image super-resolution, x2 or x4. Wraps the official Diffusers pipeline
-(`pip install --no-deps git+https://github.com/kandinskylab/kandinsky-image-sr`), loading weights from
-models/kandinsky_image_sr/Kandinsky-ImageSR-2.0 when present (pre-staged by Graydient's concept_mapping) and
-falling back to the Hugging Face repo id otherwise.
+(bundled in vendor/, from kandinskylab/kandinsky-image-sr @ 6c24057, MIT), loading weights from
+models/kandinsky_image_sr/Kandinsky-ImageSR-2.0-7d5b5ed when present (pre-staged by Graydient's concept_mapping) and
+falling back to the same pinned Hugging Face revision otherwise.
 """
 import os
 
@@ -14,31 +14,35 @@ import comfy.model_management as mm
 import folder_paths
 
 MODEL_ID = "kandinskylab/Kandinsky-ImageSR-2.0"
+# Pinned: upstream replaced config + weights on main (2026-11-28, 26 timesteps, single file), which the package
+# version below cannot load. The folder name carries the revision so files of two revisions never mix.
+MODEL_REVISION = "7d5b5ed7def0b45b98f398c0b295a6b1658863db"
+LOCAL_DIR = "Kandinsky-ImageSR-2.0-7d5b5ed"
 _PIPE = {"pipe": None, "src": None}
 
 
 def _model_source():
-    local = os.path.join(folder_paths.models_dir, "kandinsky_image_sr", "Kandinsky-ImageSR-2.0")
+    local = os.path.join(folder_paths.models_dir, "kandinsky_image_sr", LOCAL_DIR)
     if os.path.isfile(os.path.join(local, "model_index.json")):
         return local
     return MODEL_ID
 
 
-PKG_ZIP = "https://github.com/kandinskylab/kandinsky-image-sr/archive/6c2405796cf7576b0cffff27acd103d667b91ca8.zip"
-
-
 def _ensure_package():
-    """Safety net: the site's Basics form can wipe requirements.pip, so install the official package on demand."""
-    try:
-        import kandinsky_image_sr  # noqa: F401
-        return
-    except ImportError:
-        pass
+    """Use the bundled kandinsky_image_sr (see README), and install its two real dependencies if the platform's
+    pip step skipped them. diffusers must be >=0.43: 0.41 forces huggingface-hub<2, which breaks transformers 5.x."""
+    import importlib.util
     import subprocess
     import sys
-    print("[KandinskySRGlue] kandinsky_image_sr missing, installing it now")
-    subprocess.check_call([sys.executable, "-m", "pip", "install", "diffusers==0.41.0", "accelerate", "loguru", "pydantic", "omegaconf"])
-    subprocess.check_call([sys.executable, "-m", "pip", "install", PKG_ZIP, "--no-deps"])
+    vendor = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vendor")
+    if vendor not in sys.path:
+        sys.path.insert(0, vendor)
+    missing = [spec for mod, spec in (("diffusers", "diffusers==0.43.0"), ("accelerate", "accelerate"))
+               if importlib.util.find_spec(mod) is None]
+    if missing:
+        print(f"[KandinskySRGlue] installing missing packages: {missing}")
+        subprocess.check_call([sys.executable, "-m", "pip", "install", *missing])
+        importlib.invalidate_caches()
 
 
 def _get_pipe():
@@ -46,7 +50,9 @@ def _get_pipe():
     if _PIPE["pipe"] is None or _PIPE["src"] != src:
         _ensure_package()
         from kandinsky_image_sr import KandinskyImageSRPipeline
-        pipe = KandinskyImageSRPipeline.from_pretrained(src, dtype=torch.bfloat16)
+        kw = {"revision": MODEL_REVISION} if src == MODEL_ID else {}
+        print(f"[KandinskySRGlue] loading weights from {src} {kw or ''}")
+        pipe = KandinskyImageSRPipeline.from_pretrained(src, dtype=torch.bfloat16, **kw)
         _PIPE["pipe"], _PIPE["src"] = pipe, src
     return _PIPE["pipe"]
 
